@@ -16,6 +16,7 @@ import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import org.lwjgl.glfw.GLFW;
 
@@ -24,6 +25,8 @@ import java.util.function.Predicate;
 public class StunWeb implements ClientModInitializer {
     // Ticks between steps (20 ticks = 1 second). Raise if the server drops actions.
     private static final int DELAY = 1;
+    // Fastest the view turns, in degrees per tick. Lower looks smoother but is slower.
+    private static final float TURN_SPEED = 30f;
 
     private KeyBinding key;
     private LivingEntity target;
@@ -60,15 +63,55 @@ public class StunWeb implements ClientModInitializer {
             return;
         }
 
-        if (step == 1) {
-            if (client.currentScreen == null && target.isAlive()) placeWeb(client);
+        if (step < 4 && (client.currentScreen != null || !target.isAlive())) step = 4;
+
+        if (step == 1) {          // second hit
+            secondHit(client);
             step = 2;
+        } else if (step == 2) {   // turn the view down to their feet
+            if (aim(client)) {
+                step = 3;
+                wait = 1;         // let the server receive the new view first
+            }
+        } else if (step == 3) {   // cobweb
+            placeWeb(client);
+            step = 4;
             wait = DELAY;
-        } else {
+        } else {                  // swap back
             client.player.getInventory().setSelectedSlot(originalSlot);
             step = 0;
             target = null;
         }
+    }
+
+    private void secondHit(MinecraftClient client) {
+        double range = client.player.getEntityInteractionRange();
+        if (target.getBoundingBox().squaredMagnitude(client.player.getEyePos()) > range * range) return;
+
+        // Hits with your sword if you have one, otherwise the axe again.
+        int swordSlot = findHotbar(client, stack -> stack.isIn(ItemTags.SWORDS));
+        if (swordSlot >= 0) client.player.getInventory().setSelectedSlot(swordSlot);
+        client.interactionManager.attackEntity(client.player, target);
+        client.player.swingHand(Hand.MAIN_HAND);
+    }
+
+    private Vec3d webPoint() {
+        return Vec3d.ofCenter(target.getBlockPos().down()).add(0, 0.5, 0);
+    }
+
+    // Turns one step toward the web spot. Returns true once the view is on it.
+    private boolean aim(MinecraftClient client) {
+        Vec3d diff = webPoint().subtract(client.player.getEyePos());
+        float yaw = (float) Math.toDegrees(Math.atan2(diff.z, diff.x)) - 90f;
+        float pitch = (float) -Math.toDegrees(Math.atan2(diff.y, Math.hypot(diff.x, diff.z)));
+
+        float yawLeft = MathHelper.wrapDegrees(yaw - client.player.getYaw());
+        float pitchLeft = pitch - client.player.getPitch();
+
+        client.player.setYaw(client.player.getYaw() + MathHelper.clamp(yawLeft, -TURN_SPEED, TURN_SPEED));
+        client.player.setPitch(client.player.getPitch() + MathHelper.clamp(pitchLeft, -TURN_SPEED, TURN_SPEED));
+
+        return Math.abs(yawLeft) <= TURN_SPEED && Math.abs(pitchLeft) <= TURN_SPEED;
     }
 
     private void start(MinecraftClient client) {
@@ -98,7 +141,7 @@ public class StunWeb implements ClientModInitializer {
         if (!client.world.getBlockState(feet).isReplaceable()
                 || client.world.getBlockState(below).isReplaceable()) return;
 
-        Vec3d point = Vec3d.ofCenter(below).add(0, 0.5, 0);
+        Vec3d point = webPoint();
         if (client.player.getEyePos().distanceTo(point) > client.player.getBlockInteractionRange()) return;
 
         client.player.getInventory().setSelectedSlot(webSlot);

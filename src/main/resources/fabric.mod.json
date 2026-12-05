@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "stunweb",
+  "version": "1.0.0",
+  "name": "StunWeb",
+  "description": "One key: axe hit, cobweb at the target's feet, swap back.",
+  "environment": "client",
+  "entrypoints": { "client": ["dev.stunweb.StunWeb"] },
+  "depends": { "fabricloader": ">=0.18.1", "minecraft": "1.21.11", "fabric-api": "*" }
+}
